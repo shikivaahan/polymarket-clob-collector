@@ -117,7 +117,7 @@ class TestCollect:
 
     @patch("pm_collector.cli._setup_logging")
     @patch("pm_collector.db.end_session")
-    @patch("pm_collector.collector.run_collector")
+    @patch("pm_collector.collector.run_collector", new_callable=MagicMock)
     @patch("pm_collector.db.create_session", return_value=uuid.uuid4())
     @patch("pm_collector.db.get_connection")
     @patch("pm_collector.config.load_config")
@@ -141,7 +141,7 @@ class TestCollect:
 
     @patch("pm_collector.cli._setup_logging")
     @patch("pm_collector.db.end_session")
-    @patch("pm_collector.collector.run_collector")
+    @patch("pm_collector.collector.run_collector", new_callable=MagicMock)
     @patch("pm_collector.db.create_session", return_value=uuid.uuid4())
     @patch("pm_collector.db.get_connection")
     @patch("pm_collector.config.load_config")

@@ -30,6 +30,12 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 addopts = "--cov=pm_collector --cov-report=term-missing"
 
+[tool.coverage.run]
+source = ["pm_collector"]
+
+[tool.coverage.report]
+show_missing = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pm_collector"]
 

@@ -87,15 +87,15 @@ Name                            Stmts   Miss  Cover   Missing
 -------------------------------------------------------------
 src/pm_collector/__init__.py        0      0   100%
 src/pm_collector/cli.py            33      0   100%
-src/pm_collector/collector.py      74      6    92%   145, 166-174, 181-183
+src/pm_collector/collector.py      74      0   100%
 src/pm_collector/config.py         23      0   100%
 src/pm_collector/db.py             26      0   100%
 src/pm_collector/dedupe.py         25      0   100%
 -------------------------------------------------------------
-TOTAL                             181      6    97%
+TOTAL                             181      0   100%
 ```
 
-**71 tests, 97% line coverage** — all modules tested (mock-only, no Postgres required).
+**74 tests, 100% line coverage** — all modules tested (mock-only, no Postgres required).
 <!-- coverage-end -->
 
 ## Environment Variables

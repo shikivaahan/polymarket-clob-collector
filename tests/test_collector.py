@@ -300,12 +300,10 @@ class TestRunCollector:
 
         ws = AsyncMock()
         ws.send = AsyncMock()
-
-        async def _aiter(self_inner):
-            raise websockets.exceptions.ConnectionClosed(None, None)
-            yield  # make it a generator  # pragma: no cover
-
-        ws.__aiter__ = _aiter
+        ws.__aiter__ = MagicMock(return_value=ws)
+        ws.__anext__ = AsyncMock(
+            side_effect=websockets.exceptions.ConnectionClosed(None, None)
+        )
 
         mock_ws_connect.return_value.__aenter__ = AsyncMock(return_value=ws)
         mock_ws_connect.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -351,3 +349,109 @@ class TestRunCollector:
             if c.kwargs.get("event_type") != "system"
         ]
         assert len(data_calls) == 0
+
+    @pytest.mark.asyncio
+    @patch("pm_collector.collector.insert_event")
+    @patch("pm_collector.collector.websockets.connect")
+    async def test_periodic_stats_logged(self, mock_ws_connect, mock_insert, caplog):
+        """Stats should be logged every 100 messages (line 145)."""
+        # Generate exactly 100 single-dict messages
+        msgs = [
+            json.dumps({"event_type": "book", "market": "m", "asset_id": "a", "hash": f"h{i}"})
+            for i in range(100)
+        ]
+        ws = self._make_ws(msgs)
+        mock_ws_connect.return_value.__aenter__ = AsyncMock(return_value=ws)
+        mock_ws_connect.return_value.__aexit__ = AsyncMock(return_value=False)
+        mock_insert.return_value = True
+
+        import logging
+        with caplog.at_level(logging.INFO, logger="pm_collector"):
+            with patch("pm_collector.collector.asyncio.sleep", side_effect=asyncio.CancelledError()):
+                with pytest.raises(asyncio.CancelledError):
+                    await run_collector(_cfg(), MagicMock(), _sid())
+
+        stats_logs = [r for r in caplog.records if "Stats:" in r.message]
+        assert len(stats_logs) >= 1
+        assert "messages=100" in stats_logs[0].message
+
+    @pytest.mark.asyncio
+    @patch("pm_collector.collector.insert_event")
+    @patch("pm_collector.collector.websockets.connect")
+    async def test_unexpected_exception_handled(self, mock_ws_connect, mock_insert, caplog):
+        """Non-websocket exceptions should hit the catch-all handler (lines 166-174)."""
+        ws = AsyncMock()
+        ws.send = AsyncMock()
+        ws.__aiter__ = MagicMock(return_value=ws)
+        ws.__anext__ = AsyncMock(
+            side_effect=ValueError("something totally unexpected")
+        )
+
+        mock_ws_connect.return_value.__aenter__ = AsyncMock(return_value=ws)
+        mock_ws_connect.return_value.__aexit__ = AsyncMock(return_value=False)
+        mock_insert.return_value = True
+
+        import logging
+        with caplog.at_level(logging.ERROR, logger="pm_collector"):
+            with patch("pm_collector.collector.asyncio.sleep", side_effect=asyncio.CancelledError()):
+                with pytest.raises(asyncio.CancelledError):
+                    await run_collector(_cfg(), MagicMock(), _sid())
+
+        # Should log "Unexpected error" via log.exception
+        assert any("Unexpected error" in r.message for r in caplog.records)
+
+        # Should write a system disconnect event with "Unexpected:" prefix
+        disconnect_calls = [
+            c for c in mock_insert.call_args_list
+            if c.kwargs.get("event_type") == "system"
+            and "Unexpected:" in c.kwargs.get("payload", {}).get("message", "")
+        ]
+        assert len(disconnect_calls) >= 1
+
+    @pytest.mark.asyncio
+    @patch("pm_collector.collector.insert_event")
+    @patch("pm_collector.collector.websockets.connect")
+    async def test_backoff_doubles_and_reconnect_event_logged(self, mock_ws_connect, mock_insert):
+        """After disconnect, backoff completes and reconnect event is logged (lines 181-183)."""
+        import websockets.exceptions
+
+        connect_count = 0
+
+        async def fake_aenter():
+            nonlocal connect_count
+            connect_count += 1
+            ws = AsyncMock()
+            ws.send = AsyncMock()
+            if connect_count == 1:
+                ws.__aiter__ = MagicMock(return_value=ws)
+                ws.__anext__ = AsyncMock(
+                    side_effect=websockets.exceptions.ConnectionClosed(None, None)
+                )
+            else:
+                ws.__aiter__ = MagicMock(return_value=ws)
+                ws.__anext__ = AsyncMock(side_effect=StopAsyncIteration)
+            return ws
+
+        mock_ws_connect.return_value.__aenter__ = fake_aenter
+        mock_ws_connect.return_value.__aexit__ = AsyncMock(return_value=False)
+        mock_insert.return_value = True
+
+        sleep_count = 0
+
+        async def allow_first_sleep_then_cancel(duration):
+            nonlocal sleep_count
+            sleep_count += 1
+            if sleep_count >= 2:
+                raise asyncio.CancelledError()
+
+        with patch("pm_collector.collector.asyncio.sleep", side_effect=allow_first_sleep_then_cancel):
+            with pytest.raises(asyncio.CancelledError):
+                await run_collector(_cfg(), MagicMock(), _sid())
+
+        # Should have a "reconnect" system event (lines 181-183)
+        reconnect_calls = [
+            c for c in mock_insert.call_args_list
+            if c.kwargs.get("event_type") == "system"
+            and c.kwargs.get("payload", {}).get("kind") == "reconnect"
+        ]
+        assert len(reconnect_calls) >= 1
