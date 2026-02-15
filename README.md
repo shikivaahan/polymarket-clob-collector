@@ -24,13 +24,7 @@ CREATE DATABASE pm_data OWNER pm_collector;
 git clone https://github.com/shikivaahan/Market-Making.git
 cd Market-Making
 
-uv venv
-# Windows
-.venv\Scripts\activate
-# Linux / macOS
-source .venv/bin/activate
-
-uv pip install -e .
+uv sync
 ```
 
 ### 2. Configure
@@ -60,6 +54,49 @@ The collector will:
 3. Insert every received message into `raw_ws_event` with an `ON CONFLICT DO NOTHING` guard.
 4. On disconnect, wait with exponential backoff (1 s → 60 s cap) and reconnect.
 5. On `Ctrl+C`, mark the session as ended and exit cleanly.
+
+## Testing
+
+### Run all tests
+
+```bash
+uv run pytest
+```
+
+### Run with coverage report
+
+```bash
+uv run pytest --cov=pm_collector --cov-report=term-missing
+```
+
+### Test structure
+
+| File | Module tested | Tests |
+|------|--------------|-------|
+| `tests/test_dedupe.py` | `dedupe.py` | Dedupe key generation (all branches + edge cases), `canonical_json`, `sha256_hex` |
+| `tests/test_config.py` | `config.py` | `Config` dataclass, `subscribe_msg()`, `load_config()` env loading & validation |
+| `tests/test_db.py` | `db.py` | `get_connection`, `init_schema`, `create_session`, `end_session`, `insert_event` (mock-only) |
+| `tests/test_collector.py` | `collector.py` | `_now_utc`, `_log_system_event`, `run_collector` (subscribe, dict/list messages, non-JSON, reconnect) |
+| `tests/test_cli.py` | `cli.py` | `_setup_logging`, `init_db`, `collect` lifecycle & error handling |
+
+### Coverage
+
+<!-- coverage-start -->
+```
+Name                            Stmts   Miss  Cover   Missing
+-------------------------------------------------------------
+src/pm_collector/__init__.py        0      0   100%
+src/pm_collector/cli.py            33      0   100%
+src/pm_collector/collector.py      74      0   100%
+src/pm_collector/config.py         23      0   100%
+src/pm_collector/db.py             26      0   100%
+src/pm_collector/dedupe.py         25      0   100%
+-------------------------------------------------------------
+TOTAL                             181      0   100%
+```
+
+**74 tests, 100% line coverage** — all modules tested (mock-only, no Postgres required).
+<!-- coverage-end -->
 
 ## Environment Variables
 

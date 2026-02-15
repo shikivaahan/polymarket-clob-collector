@@ -1,0 +1,8 @@
+{
+    "market": "0x045427c15fc87ae618d7d4e92043f2c94a5d4752d1f65a51cf8ca47d4f99fe8d",
+    "asset_id": "7173875324758658474547951408328956289902716140758358219064853304977257381370",
+    "timestamp": "1771177282109",
+    "event_type": "tick_size_change",
+    "new_tick_size": "0.001",
+    "old_tick_size": "0.01"
+}
