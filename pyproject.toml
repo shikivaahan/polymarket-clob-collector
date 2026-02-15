@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pm-collector"
+version = "0.1.0"
+description = "Polymarket CLOB websocket raw data collector"
+requires-python = ">=3.11"
+dependencies = [
+    "websockets>=13.0",
+    "psycopg[binary]>=3.1",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+pm-init-db = "pm_collector.cli:init_db"
+pm-collect = "pm_collector.cli:collect"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pm_collector = ["schema.sql"]
