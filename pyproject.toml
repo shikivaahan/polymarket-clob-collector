@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=68.0"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "pm-collector"
@@ -13,12 +13,25 @@ dependencies = [
     "python-dotenv>=1.0",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=1.3.0",
+    "pytest-cov>=7.0.0",
+    "pytest-mock>=3.15.1",
+]
+
 [project.scripts]
 pm-init-db = "pm_collector.cli:init_db"
 pm-collect = "pm_collector.cli:collect"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "--cov=pm_collector --cov-report=term-missing"
 
-[tool.setuptools.package-data]
-pm_collector = ["schema.sql"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/pm_collector"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"src/pm_collector/schema.sql" = "pm_collector/schema.sql"
