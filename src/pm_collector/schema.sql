@@ -40,3 +40,14 @@ CREATE INDEX IF NOT EXISTS ix_raw_ws_event_market_ts
 
 CREATE INDEX IF NOT EXISTS ix_raw_ws_event_session_ts
     ON raw_ws_event (session_id, ts_recv DESC);
+
+-- Rotator state (observable + restart-friendly)
+CREATE TABLE IF NOT EXISTS rotator_state (
+    series_prefix      TEXT PRIMARY KEY,
+    interval_seconds   INT NOT NULL,
+    tz                 TEXT NOT NULL,
+    current_slug       TEXT NOT NULL,
+    current_bucket_ts  BIGINT NOT NULL,
+    current_asset_ids  JSONB NOT NULL,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -1,8 +1,14 @@
-# Polymarket CLOB Websocket Collector (v0)
+# Polymarket CLOB Websocket Collector (v1 — Rotator)
 
-Minimal, restart-proof raw data collector for Polymarket CLOB websocket events.
-Connects to one asset, captures every websocket message as JSONB in Postgres,
-and enforces idempotency at the database level via deterministic dedupe keys.
+Restart-proof raw data collector for Polymarket CLOB websocket events.
+Subscribes to **multiple intervals simultaneously** (5 m / 15 m / 60 m / 1 D),
+deterministically derives the current market slug from the clock, fetches
+asset IDs from the Gamma API, and **auto-rotates** the WS subscription at every
+interval boundary — keeping the collector subscribed forever with zero manual
+intervention.
+
+Every websocket message is stored as JSONB in Postgres with deterministic
+dedupe keys for idempotent inserts.
 
 ## Prerequisites
 
@@ -37,7 +43,7 @@ uv pip install -e .
 
 ```bash
 cp .env.example .env
-# Edit .env if you need to change DATABASE_URL, ASSET_ID, etc.
+# Edit .env if you need to change DATABASE_URL, prefixes, intervals, etc.
 ```
 
 ### 3. Initialise the database schema
@@ -56,19 +62,50 @@ uv run pm-collect
 
 The collector will:
 1. Create a new session in `collector_session`.
-2. Connect to the Polymarket websocket and subscribe to the configured asset.
-3. Insert every received message into `raw_ws_event` with an `ON CONFLICT DO NOTHING` guard.
-4. On disconnect, wait with exponential backoff (1 s → 60 s cap) and reconnect.
-5. On `Ctrl+C`, mark the session as ended and exit cleanly.
+2. For each enabled interval, derive the current market slug from the UTC clock.
+3. Fetch asset IDs for each slug from the Gamma API (with exponential-backoff retry).
+4. Open a single websocket and subscribe to **all** asset IDs across all intervals.
+5. Insert every received message into `raw_ws_event` with an `ON CONFLICT DO NOTHING` guard.
+6. When any interval boundary arrives, gracefully stop the WS, re-derive slugs, re-fetch, and reconnect.
+7. On disconnect / network error, wait with exponential backoff (1 s → 60 s cap) and reconnect.
+8. On `Ctrl+C`, mark the session as ended and exit cleanly.
+
+## How the Rotator Works
+
+```
+time ──────────────────────────────────────┐
+                                           │
+  compute_bucket_start(now, interval)      │  UTC floor
+           │                               │
+  slug_for_bucket(prefix, bucket_ts)       │  e.g. "btc-updown-5m-1718064000"
+           │                               │
+  fetch_market_info(gamma, slug)           │  Gamma API → asset IDs
+           │                               │
+  subscribe_msg(all_asset_ids)             │  single WS: all intervals combined
+           │                               │
+  next_wakeup(now) - buffer                │  sleep until rotation
+           │                               │
+  needs_rotation(now) == True  ──── reconnect with new slugs
+```
+
+- **5 m / 15 m / 60 m** — slug = `{prefix}-{unix_ts}`, rotates every interval.
+- **1 D** — slug = `{prefix}` (fixed, no timestamp suffix); does **not** rotate (Mode B / TODO).
 
 ## Environment Variables
 
-| Variable       | Required | Default                                                       | Description                          |
-|----------------|----------|---------------------------------------------------------------|--------------------------------------|
-| `DATABASE_URL` | No       | `postgresql://pm_collector:zxcv@localhost:5432/pm_data`       | Postgres connection string           |
-| `WS_URL`       | No       | `wss://ws-subscriptions-clob.polymarket.com/ws/market`        | Websocket endpoint                   |
-| `ASSET_ID`     | **Yes**  | —                                                             | Polymarket asset token ID            |
-| `MARKET`       | No       | —                                                             | Market condition ID (hex)            |
+| Variable                   | Required | Default                                                  | Description                                       |
+|----------------------------|----------|----------------------------------------------------------|---------------------------------------------------|
+| `DATABASE_URL`             | No       | `postgresql://pm_collector:zxcv@localhost:5432/pm_data`  | Postgres connection string                        |
+| `PM_WS_URL`               | No       | `wss://ws-subscriptions-clob.polymarket.com/ws/market`   | Websocket endpoint (falls back to `WS_URL`)       |
+| `PM_GAMMA_BASE`           | No       | `https://gamma-api.polymarket.com`                       | Gamma API base URL                                |
+| `PM_TZ`                   | No       | `America/New_York`                                       | IANA timezone for logging                         |
+| `PM_ROTATE_BUFFER_SECONDS`| No       | `2`                                                      | Seconds before boundary to trigger rotation       |
+| `PM_INTERVALS_ENABLED`    | No       | `300,900,3600,86400`                                     | Comma-separated interval seconds to collect       |
+| `PM_INTERVAL_SECONDS`     | No       | —                                                        | Override: collect a single interval only           |
+| `PM_MARKET_PREFIX_5M`     | No       | `btc-updown-5m`                                          | Slug prefix for 5-minute markets                  |
+| `PM_MARKET_PREFIX_15M`    | No       | `btc-updown-15m`                                         | Slug prefix for 15-minute markets                 |
+| `PM_MARKET_PREFIX_60M`    | No       | `btc-updown-60m`                                         | Slug prefix for 60-minute markets                 |
+| `PM_MARKET_PREFIX_1D`     | No       | `bitcoin-up-or-down-on-february-19`                      | Slug prefix for daily market (Mode B — fixed)     |
 
 ## Database Schema
 
@@ -112,16 +149,31 @@ One row per websocket message received.
 - **Other**: `polymarket:{event_type}:{market}:{sha256(canonical_json(payload))}`
 - **System events**: `polymarket:system:{kind}:{session_id}:{ts_recv_truncated_to_second}`
 
+### `rotator_state`
+
+Tracks the current rotation target per series (observable + restart-friendly).
+
+| Column              | Type          | Notes                                   |
+|---------------------|---------------|-----------------------------------------|
+| `series_prefix`     | text (PK)     | e.g. `btc-updown-5m`                   |
+| `interval_seconds`  | int           | 300, 900, 3600, or 86400               |
+| `tz`                | text          | IANA timezone used                      |
+| `current_slug`      | text          | Active market slug                      |
+| `current_bucket_ts` | bigint        | UTC unix of current bucket start        |
+| `current_asset_ids` | jsonb         | Array of asset token IDs                |
+| `updated_at`        | timestamptz   | Last upsert time                        |
+
 ## Project Structure
 
 ```
 src/pm_collector/
 ├── __init__.py      # Package marker
 ├── cli.py           # Entry points: pm-init-db, pm-collect
-├── collector.py     # Websocket loop with reconnect
-├── config.py        # Env var loading + Config dataclass
-├── db.py            # Postgres connection + insert helpers
+├── collector.py     # Websocket loop with reconnect + rotation orchestrator
+├── config.py        # Env var loading + Config dataclass + series_list()
+├── db.py            # Postgres connection + insert helpers + rotator state
 ├── dedupe.py        # Deterministic dedupe key generation
+├── rotator.py       # Time buckets, slug derivation, Gamma fetch, Rotator class
 └── schema.sql       # DDL (tables + indexes)
 ```
 

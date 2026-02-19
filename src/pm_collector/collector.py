@@ -1,8 +1,9 @@
 """
 Websocket collector loop with reconnect + exponential backoff.
 
-Connects to the Polymarket CLOB websocket, subscribes to a single asset,
-and writes every raw message into Postgres via db.insert_event().
+Connects to the Polymarket CLOB websocket, subscribes to asset IDs
+determined by the rotator, and writes every raw message into Postgres
+via db.insert_event().
 """
 from __future__ import annotations
 
@@ -18,8 +19,9 @@ import websockets
 import websockets.exceptions
 
 from pm_collector.config import Config
-from pm_collector.db import get_connection, insert_event
+from pm_collector.db import get_connection, insert_event, upsert_rotator_state
 from pm_collector.dedupe import dedupe_key, system_dedupe_key
+from pm_collector.rotator import Rotator, subscribe_msg
 
 log = logging.getLogger("pm_collector")
 
@@ -63,10 +65,15 @@ async def run_collector(
     config: Config,
     conn,
     session_id: uuid.UUID,
+    asset_ids: list[str],
+    stop_event: asyncio.Event | None = None,
 ) -> None:
     """
     Outer loop: connect → subscribe → read messages → insert.
     On failure: log disconnect, backoff, reconnect.
+
+    If *stop_event* is set, break out of the loop cleanly (used by the
+    rotation orchestrator to signal a target change).
     """
     backoff = config.reconnect_base_s
     inserted_total = 0
@@ -74,6 +81,10 @@ async def run_collector(
     msg_count = 0
 
     while True:
+        if stop_event and stop_event.is_set():
+            log.info("Stop event received — exiting collector loop.")
+            return
+
         try:
             log.info("Connecting to %s …", config.ws_url)
             async with websockets.connect(config.ws_url) as ws:
@@ -88,13 +99,19 @@ async def run_collector(
                     message=f"Connected to {config.ws_url}",
                 )
 
-                # Subscribe
-                sub_msg = json.dumps(config.subscribe_msg())
-                await ws.send(sub_msg)
-                log.info("Subscribed: %s", sub_msg)
+                # Subscribe with all asset_ids
+                sub = subscribe_msg(asset_ids)
+                sub_json = json.dumps(sub)
+                await ws.send(sub_json)
+                log.info("Subscribed: %s", sub_json)
 
                 # Read loop
                 async for raw in ws:
+                    # Check stop_event between messages
+                    if stop_event and stop_event.is_set():
+                        log.info("Stop event received mid-stream — closing WS.")
+                        return
+
                     msg_count += 1
                     ts_recv = _now_utc()
 
@@ -174,6 +191,10 @@ async def run_collector(
             log.exception("Unexpected error")
 
         # ── Backoff before reconnect ─────────────────────────
+        if stop_event and stop_event.is_set():
+            log.info("Stop event received — skipping reconnect.")
+            return
+
         jitter = random.uniform(0, backoff * 0.3)
         wait = backoff + jitter
         log.info("Reconnecting in %.1f s …", wait)
@@ -187,3 +208,79 @@ async def run_collector(
             kind="reconnect",
             message=f"Reconnecting (backoff was {wait:.1f}s)",
         )
+
+
+# ── Rotation orchestrator ────────────────────────────────────
+
+async def run_with_rotation(
+    config: Config,
+    conn,
+    session_id: uuid.UUID,
+    rotator: Rotator,
+) -> None:
+    """
+    Orchestrator loop: compute targets via rotator, run collector until
+    the next rotation boundary, then reconnect with updated asset_ids.
+    """
+    while True:
+        now = _now_utc()
+        targets = rotator.get_targets(now)
+        asset_ids = rotator.all_asset_ids()
+
+        if not asset_ids:
+            log.error("No asset_ids resolved — retrying in 10s.")
+            await asyncio.sleep(10)
+            continue
+
+        # Persist rotator state for each target
+        for t in targets:
+            try:
+                upsert_rotator_state(
+                    conn,
+                    series_prefix=t.prefix,
+                    interval_seconds=t.interval_seconds,
+                    tz=config.tz,
+                    current_slug=t.slug,
+                    current_bucket_ts=t.bucket_ts,
+                    current_asset_ids=list(t.asset_ids),
+                )
+            except Exception as exc:
+                log.warning("Failed to upsert rotator_state for %s: %s", t.prefix, exc)
+
+        log.info(
+            "Rotation targets: %s",
+            [(t.prefix, t.slug, t.asset_ids) for t in targets],
+        )
+        log.info("Subscribing to %d asset_ids: %s", len(asset_ids), asset_ids)
+
+        # Compute sleep until next rotation
+        sleep_secs = rotator.next_wakeup(_now_utc())
+        log.info("Next rotation in %.1f s", sleep_secs)
+
+        # Run collector until rotation timer fires
+        stop_event = asyncio.Event()
+
+        async def _rotation_timer():
+            await asyncio.sleep(sleep_secs)
+            stop_event.set()
+
+        timer_task = asyncio.create_task(_rotation_timer())
+        collector_task = asyncio.create_task(
+            run_collector(config, conn, session_id, asset_ids, stop_event)
+        )
+
+        done, pending = await asyncio.wait(
+            [timer_task, collector_task],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+
+        # Ensure both tasks are cleaned up
+        stop_event.set()
+        for task in pending:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        log.info("Rotation cycle complete — refreshing targets.")

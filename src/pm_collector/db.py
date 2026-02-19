@@ -100,3 +100,44 @@ def insert_event(
         ),
     )
     return cur.rowcount == 1
+
+
+def upsert_rotator_state(
+    conn: psycopg.Connection,
+    *,
+    series_prefix: str,
+    interval_seconds: int,
+    tz: str,
+    current_slug: str,
+    current_bucket_ts: int,
+    current_asset_ids: list[str],
+) -> None:
+    """Insert or update a rotator_state row for a given series.
+
+    Uses ON CONFLICT (series_prefix) DO UPDATE for idempotent upserts.
+    """
+    import psycopg.types.json  # noqa: ensure json adapter loaded
+
+    conn.execute(
+        """
+        INSERT INTO rotator_state
+            (series_prefix, interval_seconds, tz,
+             current_slug, current_bucket_ts, current_asset_ids)
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+        ON CONFLICT (series_prefix) DO UPDATE SET
+            interval_seconds   = EXCLUDED.interval_seconds,
+            tz                 = EXCLUDED.tz,
+            current_slug       = EXCLUDED.current_slug,
+            current_bucket_ts  = EXCLUDED.current_bucket_ts,
+            current_asset_ids  = EXCLUDED.current_asset_ids,
+            updated_at         = now()
+        """,
+        (
+            series_prefix,
+            interval_seconds,
+            tz,
+            current_slug,
+            current_bucket_ts,
+            psycopg.types.json.Jsonb(current_asset_ids),
+        ),
+    )
