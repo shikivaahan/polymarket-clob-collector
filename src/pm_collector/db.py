@@ -102,6 +102,40 @@ def insert_event(
     return cur.rowcount == 1
 
 
+# Public alias matching the table name for discoverability
+insert_raw_ws_event = insert_event
+
+
+def load_rotator_state(
+    conn: psycopg.Connection,
+    *,
+    series_prefix: str,
+) -> dict | None:
+    """Load the most recent rotator_state row for *series_prefix*.
+
+    Returns a dict with keys matching the DB columns, or None if not found.
+    """
+    row = conn.execute(
+        """
+        SELECT series_prefix, interval_seconds, tz,
+               current_slug, current_bucket_ts, current_asset_ids
+          FROM rotator_state
+         WHERE series_prefix = %s
+        """,
+        (series_prefix,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "series_prefix": row[0],
+        "interval_seconds": row[1],
+        "tz": row[2],
+        "current_slug": row[3],
+        "current_bucket_ts": row[4],
+        "current_asset_ids": row[5],
+    }
+
+
 def upsert_rotator_state(
     conn: psycopg.Connection,
     *,
@@ -139,5 +173,37 @@ def upsert_rotator_state(
             current_slug,
             current_bucket_ts,
             psycopg.types.json.Jsonb(current_asset_ids),
+        ),
+    )
+
+
+def upsert_rotator_target(
+    conn: psycopg.Connection,
+    *,
+    series_prefix: str,
+    bucket_ts: int,
+    slug: str,
+    event_start: str | None,
+    asset_ids: list[str],
+) -> None:
+    """Record a rotation decision in the rotator_targets audit table.
+
+    Uses ON CONFLICT (series_prefix, bucket_ts) DO NOTHING — first insert wins.
+    """
+    import psycopg.types.json  # noqa: ensure json adapter loaded
+
+    conn.execute(
+        """
+        INSERT INTO rotator_targets
+            (series_prefix, bucket_ts, slug, event_start, asset_ids)
+        VALUES (%s, %s, %s, %s, %s::jsonb)
+        ON CONFLICT (series_prefix, bucket_ts) DO NOTHING
+        """,
+        (
+            series_prefix,
+            bucket_ts,
+            slug,
+            event_start,
+            psycopg.types.json.Jsonb(asset_ids),
         ),
     )

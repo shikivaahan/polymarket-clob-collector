@@ -63,6 +63,7 @@ def collect() -> None:
         gamma_base=cfg.gamma_base,
         tz=cfg.tz,
         rotate_buffer_seconds=cfg.rotate_buffer_seconds,
+        conn=conn,
     )
 
     try:

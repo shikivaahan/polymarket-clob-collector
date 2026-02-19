@@ -30,7 +30,7 @@ class Config:
     gamma_base: str = "https://gamma-api.polymarket.com"
     tz: str = "America/New_York"
     rotate_buffer_seconds: int = 2
-    intervals_enabled: tuple[int, ...] = (300, 900, 3600, 86400)
+    intervals_enabled: tuple[int, ...] = (300, 900, 86400)
     prefix_5m: str = "btc-updown-5m"
     prefix_15m: str = "btc-updown-15m"
     prefix_60m: str = "btc-updown-60m"
@@ -101,7 +101,7 @@ def load_config() -> Config:
     if single:
         intervals_enabled = (int(single),)
     else:
-        raw = os.environ.get("PM_INTERVALS_ENABLED", "300,900,3600,86400")
+        raw = os.environ.get("PM_INTERVALS_ENABLED", "300,900,86400")
         intervals_enabled = tuple(int(x.strip()) for x in raw.split(","))
 
     return Config(

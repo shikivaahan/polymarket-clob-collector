@@ -19,7 +19,7 @@ import websockets
 import websockets.exceptions
 
 from pm_collector.config import Config
-from pm_collector.db import get_connection, insert_event, upsert_rotator_state
+from pm_collector.db import get_connection, insert_event, upsert_rotator_state, upsert_rotator_target
 from pm_collector.dedupe import dedupe_key, system_dedupe_key
 from pm_collector.rotator import Rotator, subscribe_msg
 
@@ -232,7 +232,7 @@ async def run_with_rotation(
             await asyncio.sleep(10)
             continue
 
-        # Persist rotator state for each target
+        # Persist rotator state + audit log for each target
         for t in targets:
             try:
                 upsert_rotator_state(
@@ -244,8 +244,16 @@ async def run_with_rotation(
                     current_bucket_ts=t.bucket_ts,
                     current_asset_ids=list(t.asset_ids),
                 )
+                upsert_rotator_target(
+                    conn,
+                    series_prefix=t.prefix,
+                    bucket_ts=t.bucket_ts,
+                    slug=t.slug,
+                    event_start=None,
+                    asset_ids=list(t.asset_ids),
+                )
             except Exception as exc:
-                log.warning("Failed to upsert rotator_state for %s: %s", t.prefix, exc)
+                log.warning("Failed to upsert rotator state for %s: %s", t.prefix, exc)
 
         log.info(
             "Rotation targets: %s",
