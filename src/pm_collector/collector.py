@@ -32,6 +32,22 @@ def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _extract_ws_seq(msg: dict) -> int | None:
+    """Best-effort extraction of a monotonic sequence number from the message.
+
+    Checks common top-level keys: seq, sequence, offset.
+    Returns the integer value, or None if absent / not int-like.
+    """
+    for key in ("seq", "sequence", "offset"):
+        val = msg.get(key)
+        if val is not None:
+            try:
+                return int(val)
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def _log_system_event(
     conn,
     *,
@@ -54,6 +70,7 @@ def _log_system_event(
         ts_venue_ms=None,
         payload=payload,
         dedupe_key=dkey,
+        received_at_utc=ts,
     )
     if inserted:
         log.info("system event: %s – %s", kind, message)
@@ -139,6 +156,9 @@ async def run_collector(
                         # Compute dedupe key
                         dkey = dedupe_key(msg)
 
+                        # Best-effort WS sequence extraction
+                        ws_seq = _extract_ws_seq(msg)
+
                         # Insert (idempotent)
                         was_inserted = insert_event(
                             conn,
@@ -150,6 +170,8 @@ async def run_collector(
                             ts_venue_ms=ts_venue_ms,
                             payload=msg,
                             dedupe_key=dkey,
+                            received_at_utc=ts_recv,
+                            ws_seq=ws_seq,
                         )
 
                         if was_inserted:

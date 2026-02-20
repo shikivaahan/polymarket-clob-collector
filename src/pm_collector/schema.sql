@@ -34,6 +34,12 @@ CREATE TABLE IF NOT EXISTS raw_ws_event (
 -- Additive migration: inserted_at (defaults to now(); existing rows get NULL which is fine)
 ALTER TABLE raw_ws_event ADD COLUMN IF NOT EXISTS inserted_at TIMESTAMPTZ DEFAULT now();
 
+-- Additive migration: received_at_utc (Python-side ingest timestamp; NOT NULL with default for backfill)
+ALTER TABLE raw_ws_event ADD COLUMN IF NOT EXISTS received_at_utc TIMESTAMPTZ DEFAULT now() NOT NULL;
+
+-- Additive migration: ws_seq (monotonic WS sequence number, NULL when absent)
+ALTER TABLE raw_ws_event ADD COLUMN IF NOT EXISTS ws_seq BIGINT;
+
 -- Dedupe enforcement at DB level
 CREATE UNIQUE INDEX IF NOT EXISTS uq_raw_ws_event_dedupe_key
     ON raw_ws_event (dedupe_key);

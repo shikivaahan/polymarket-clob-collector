@@ -31,6 +31,43 @@ def init_schema(conn: psycopg.Connection) -> None:
     print("Schema initialised (or already up-to-date).")
 
 
+# ── Additive migrations ─────────────────────────────────────
+
+# Columns to ensure exist on raw_ws_event.
+# Each entry: (column_name, ALTER TABLE DDL to add it).
+_REQUIRED_COLUMNS: list[tuple[str, str]] = [
+    (
+        "received_at_utc",
+        "ALTER TABLE raw_ws_event ADD COLUMN received_at_utc TIMESTAMPTZ DEFAULT now() NOT NULL",
+    ),
+    (
+        "ws_seq",
+        "ALTER TABLE raw_ws_event ADD COLUMN ws_seq BIGINT",
+    ),
+]
+
+
+def _column_exists(conn: psycopg.Connection, table: str, column: str) -> bool:
+    """Check information_schema to see if *column* exists on *table*."""
+    row = conn.execute(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = %s AND column_name = %s",
+        (table, column),
+    ).fetchone()
+    return row is not None
+
+
+def ensure_schema_up_to_date(conn: psycopg.Connection) -> None:
+    """Apply additive column migrations to raw_ws_event (idempotent).
+
+    Checks information_schema before each ALTER so it is safe to re-run.
+    """
+    for col_name, ddl in _REQUIRED_COLUMNS:
+        if not _column_exists(conn, "raw_ws_event", col_name):
+            conn.execute(ddl)
+            print(f"Added column raw_ws_event.{col_name}")
+
+
 def create_session(
     conn: psycopg.Connection,
     ws_url: str,
@@ -72,6 +109,8 @@ def insert_event(
     ts_venue_ms: int | None,
     payload: Any,
     dedupe_key: str,
+    received_at_utc: datetime,
+    ws_seq: int | None = None,
 ) -> bool:
     """
     Insert a raw_ws_event row. Returns True if inserted, False if duplicate.
@@ -84,8 +123,9 @@ def insert_event(
         """
         INSERT INTO raw_ws_event
             (session_id, ws_url, market, asset_id,
-             event_type, ts_venue_ms, payload, dedupe_key)
-        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+             event_type, ts_venue_ms, payload, dedupe_key,
+             received_at_utc, ws_seq)
+        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
         ON CONFLICT (dedupe_key) DO NOTHING
         """,
         (
@@ -97,6 +137,8 @@ def insert_event(
             ts_venue_ms,
             psycopg.types.json.Jsonb(payload),
             dedupe_key,
+            received_at_utc,
+            ws_seq,
         ),
     )
     return cur.rowcount == 1

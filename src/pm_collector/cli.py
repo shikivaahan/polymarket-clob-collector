@@ -28,7 +28,7 @@ def init_db() -> None:
 
     import os
     from dotenv import load_dotenv
-    from pm_collector.db import get_connection, init_schema
+    from pm_collector.db import get_connection, init_schema, ensure_schema_up_to_date
 
     load_dotenv()
     database_url = os.environ.get(
@@ -38,6 +38,7 @@ def init_db() -> None:
     conn = get_connection(database_url)
     try:
         init_schema(conn)
+        ensure_schema_up_to_date(conn)
     finally:
         conn.close()
 
@@ -50,12 +51,13 @@ def collect() -> None:
     log = logging.getLogger("pm_collector")
 
     from pm_collector.config import load_config
-    from pm_collector.db import get_connection, create_session, end_session
+    from pm_collector.db import get_connection, create_session, end_session, ensure_schema_up_to_date
     from pm_collector.collector import run_with_rotation
     from pm_collector.rotator import Rotator
 
     cfg = load_config()
     conn = get_connection(cfg.database_url)
+    ensure_schema_up_to_date(conn)
     session_id = create_session(conn, cfg.ws_url, None, "rotator")
 
     rotator = Rotator(
