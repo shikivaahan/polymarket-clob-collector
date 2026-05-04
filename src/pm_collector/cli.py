@@ -2,7 +2,7 @@
 CLI entry points.
 
   pm-init-db   – create/update the Postgres schema
-  pm-collect   – start the websocket collector
+  pm-collect   – start the websocket collector with rotator
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def init_db() -> None:
 
     import os
     from dotenv import load_dotenv
-    from pm_collector.db import get_connection, init_schema
+    from pm_collector.db import get_connection, init_schema, ensure_schema_up_to_date
 
     load_dotenv()
     database_url = os.environ.get(
@@ -38,6 +38,7 @@ def init_db() -> None:
     conn = get_connection(database_url)
     try:
         init_schema(conn)
+        ensure_schema_up_to_date(conn)
     finally:
         conn.close()
 
@@ -45,20 +46,30 @@ def init_db() -> None:
 # ── pm-collect ───────────────────────────────────────────────
 
 def collect() -> None:
-    """Start the websocket collector (blocks forever, Ctrl+C to stop)."""
+    """Start the websocket collector with rotator (blocks forever, Ctrl+C to stop)."""
     _setup_logging()
     log = logging.getLogger("pm_collector")
 
     from pm_collector.config import load_config
-    from pm_collector.db import get_connection, create_session, end_session
-    from pm_collector.collector import run_collector
+    from pm_collector.db import get_connection, create_session, end_session, ensure_schema_up_to_date
+    from pm_collector.collector import run_with_rotation
+    from pm_collector.rotator import Rotator
 
     cfg = load_config()
     conn = get_connection(cfg.database_url)
-    session_id = create_session(conn, cfg.ws_url, cfg.market, cfg.asset_id)
+    ensure_schema_up_to_date(conn)
+    session_id = create_session(conn, cfg.ws_url, None, "rotator")
+
+    rotator = Rotator(
+        series=cfg.series_list(),
+        gamma_base=cfg.gamma_base,
+        tz=cfg.tz,
+        rotate_buffer_seconds=cfg.rotate_buffer_seconds,
+        conn=conn,
+    )
 
     try:
-        asyncio.run(run_collector(cfg, conn, session_id))
+        asyncio.run(run_with_rotation(cfg, conn, session_id, rotator))
     except KeyboardInterrupt:
         log.info("Interrupted – shutting down.")
     finally:
