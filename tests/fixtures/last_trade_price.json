@@ -1,0 +1,11 @@
+{
+    "side": "BUY",
+    "size": "1.063816",
+    "price": "0.94",
+    "market": "0x045427c15fc87ae618d7d4e92043f2c94a5d4752d1f65a51cf8ca47d4f99fe8d",
+    "asset_id": "7173875324758658474547951408328956289902716140758358219064853304977257381370",
+    "timestamp": "1771177150667",
+    "event_type": "last_trade_price",
+    "fee_rate_bps": "1000",
+    "transaction_hash": "0x794debed5768bd9df79ca36b7c09009d04a8229e422ad6ee581662c0dd65bd40"
+}
