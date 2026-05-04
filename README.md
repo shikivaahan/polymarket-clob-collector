@@ -250,6 +250,10 @@ time ─────────────────────────
 > Polymarket does not currently list 60 m BTC up/down markets. To opt in:
 > `PM_INTERVALS_ENABLED=300,900,3600,86400`.
 
+> **Note:** `PM_MARKET_PREFIX_1D` uses a date-specific slug (e.g.
+> `bitcoin-up-or-down-on-february-19`). Polymarket rolls this market monthly;
+> update the prefix in `.env` whenever the daily market name changes.
+
 ---
 
 ## Database Schema
@@ -284,9 +288,11 @@ One row per websocket message received.
 | `market`      | text          | Extracted from message                       |
 | `asset_id`    | text          | Extracted from message                       |
 | `event_type`  | text          | `book`, `price_change`, `system`, etc.       |
-| `ts_venue_ms` | bigint        | Venue timestamp (epoch ms) if present        |
-| `payload`     | jsonb         | Full raw message                             |
-| `dedupe_key`  | text (UNIQUE) | Deterministic key for idempotent inserts     |
+| `ts_venue_ms`      | bigint        | Venue timestamp (epoch ms) if present             |
+| `payload`          | jsonb         | Full raw message                                  |
+| `dedupe_key`       | text (UNIQUE) | Deterministic key for idempotent inserts          |
+| `received_at_utc`  | timestamptz   | Collector-side ingest time (NOT NULL, migration)  |
+| `ws_seq`           | bigint        | WS sequence number if present (migration)         |
 
 **Indexes on `raw_ws_event`:**
 
@@ -361,8 +367,8 @@ src/pm_collector/
 All tests are mock-only (no real Postgres or network calls required).
 
 ```bash
-# Full suite with coverage
-uv run pytest -v --cov=pm_collector --cov-report=term-missing
+# Full suite (coverage flags are added automatically via pyproject.toml addopts)
+uv run pytest -v
 
 # Run a specific test file
 uv run pytest tests/test_rotator_fallback.py -v
