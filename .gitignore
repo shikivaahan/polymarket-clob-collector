@@ -1,83 +1,33 @@
-# =========================
-# Python bytecode / caches
-# =========================
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
+*.pyo
+*.pyd
 
-# =========================
-# uv-specific
-# =========================
-# uv creates a local virtual environment by default
+# Virtual environments
 .venv/
 venv/
+env/
 
-# uv lockfile SHOULD be committed for apps, not libraries.
-# Uncomment if you are building a reusable library instead of an app.
-# uv.lock
-
-# =========================
-# Packaging / build outputs
-# =========================
-build/
-dist/
+# Build & distribution
 *.egg-info/
-.eggs/
-pip-wheel-metadata/
+dist/
+build/
+*.egg
 
-# =========================
-# Testing / coverage
-# =========================
+# pytest & coverage
 .pytest_cache/
 .coverage
 .coverage.*
 htmlcov/
-.tox/
-.nox/
+coverage.xml
 
-# =========================
-# Type checkers / linters
-# =========================
-.mypy_cache/
-.pyre/
-.ruff_cache/
-.pytype/
-
-# =========================
-# Jupyter
-# =========================
-.ipynb_checkpoints/
-
-# =========================
 # Environment / secrets
-# =========================
 .env
-.env.*
-*.local
 
-# =========================
-# IDE / Editor
-# =========================
+# Editor & OS
 .vscode/
 .idea/
 *.swp
-*.swo
-*~
-
-# =========================
-# OS junk
-# =========================
 .DS_Store
 Thumbs.db
-
-# =========================
-# Logs
-# =========================
-*.log
-
-# =========================
-# Temporary files
-# =========================
-tmp/
-temp/

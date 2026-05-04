@@ -1,38 +1,51 @@
-"""Shared test fixtures. Loads JSON payloads from tests/fixtures/."""
+"""Shared fixtures for pm_collector tests."""
 from __future__ import annotations
-
-import json
-from pathlib import Path
 
 import pytest
 
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-
-def _load(name: str) -> dict | list:
-    return json.loads((FIXTURES_DIR / name).read_text(encoding="utf-8"))
-
-
-@pytest.fixture
+@pytest.fixture()
 def book_snapshot() -> dict:
-    return _load("book_snapshot.json")
+    return {
+        "event_type": "book",
+        "market": "0xabc",
+        "asset_id": "tok1",
+        "hash": "h1",
+        "timestamp": "1700000000000",
+        "bids": [],
+        "asks": [],
+    }
 
 
-@pytest.fixture
+@pytest.fixture()
 def price_change() -> dict:
-    return _load("price_change.json")
+    return {
+        "event_type": "price_change",
+        "market": "0xabc",
+        "timestamp": "1700000000001",
+        "price_changes": [
+            {"hash": "pc1", "price": "0.50"},
+            {"hash": "pc2", "price": "0.60"},
+        ],
+    }
 
 
-@pytest.fixture
-def last_trade_price() -> dict:
-    return _load("last_trade_price.json")
-
-
-@pytest.fixture
+@pytest.fixture()
 def tick_size_change() -> dict:
-    return _load("tick_size_change.json")
+    return {
+        "event_type": "tick_size_change",
+        "market": "0xabc",
+        "timestamp": "1700000000002",
+        "tick_size": "0.01",
+    }
 
 
-@pytest.fixture
-def empty_array() -> list:
-    return _load("empty_array.json")
+@pytest.fixture()
+def last_trade_price() -> dict:
+    return {
+        "event_type": "last_trade_price",
+        "market": "0xabc",
+        "asset_id": "tok1",
+        "timestamp": "1700000000003",
+        "last_trade_price": "0.55",
+    }
