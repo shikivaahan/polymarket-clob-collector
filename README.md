@@ -91,8 +91,9 @@ the collector keeps running even when the Gamma API is temporarily unavailable.
 - **PostgreSQL 14+** running on localhost with a database and user ready:
 
 ```sql
--- Run once in psql as a superuser:
-CREATE USER pm_collector WITH PASSWORD 'zxcv';
+-- Run once in psql as a superuser. Pick your own password; do not
+-- reuse the example 'CHANGE_ME' value from .env.example.
+CREATE USER pm_collector WITH PASSWORD 'YOUR_PASSWORD_HERE';
 CREATE DATABASE pm_data OWNER pm_collector;
 ```
 

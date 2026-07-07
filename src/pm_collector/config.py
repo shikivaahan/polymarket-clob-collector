@@ -72,10 +72,13 @@ def load_config() -> Config:
     """Load and validate configuration from env vars / .env file."""
     load_dotenv()  # reads .env if present, does not override existing env
 
-    database_url = os.environ.get(
-        "DATABASE_URL",
-        "postgresql://pm_collector:zxcv@localhost:5432/pm_data",
-    )
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        raise RuntimeError(
+            "DATABASE_URL is not set. Copy .env.example to .env and set "
+            "DATABASE_URL to a valid postgresql+psycopg:// connection string. "
+            "See README → Prerequisites for the database setup."
+        )
     ws_url = os.environ.get(
         "PM_WS_URL",
         os.environ.get(
