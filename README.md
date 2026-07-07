@@ -1,15 +1,69 @@
-# Polymarket CLOB Websocket Collector (v1 — Rotator)
+# Polymarket CLOB Raw Data Collector (v1 — Rotator)
+
+> **Repository name note:** the current GitHub repo is `Market-Making`,
+> which is misleading — this project does not place orders or quote markets.
+> The recommended name is `polymarket-clob-collector`. Renaming is a
+> one-line `gh repo rename` after publish.
 
 Restart-proof raw data collector for Polymarket CLOB websocket events.
 Subscribes to **multiple intervals simultaneously** (5 m / 15 m / 1 D by
 default), deterministically derives the current market slug from the clock,
-fetches asset IDs from the Gamma API, and **auto-rotates** the WS subscription
-at every interval boundary — keeping the collector subscribed forever with zero
-manual intervention.
+fetches asset IDs from the Gamma API, and **auto-rotates** the WS
+subscription at every interval boundary — keeping the collector subscribed
+forever with zero manual intervention.
 
 Every websocket message is stored as JSONB in Postgres with deterministic
-dedupe keys for idempotent inserts. A multi-level fallback chain ensures
-the collector keeps running even when the Gamma API is temporarily unavailable.
+dedupe keys for idempotent inserts. A multi-level fallback chain keeps the
+collector running when the Gamma API is temporarily unavailable.
+
+## What this project is
+
+- A **read-only** raw-event collector for the public Polymarket CLOB
+  websocket. It stores every message it receives, unmodified, as JSONB.
+- A study in **restart resilience**: deterministic slug derivation from
+  wall-clock UTC, idempotent inserts via `ON CONFLICT (dedupe_key) DO
+  NOTHING`, an audit log of every rotation decision, and a DB-backed
+  fallback when the Gamma API is down at startup.
+- A reference for **multi-interval rotation** on top of a single
+  websocket connection: one WS, one subscribe message, multiple series.
+
+## What this project is NOT
+
+- **Not** a market-making or order-placement system. It only consumes
+  the public CLOB websocket and stores events. It does not call the
+  CLOB order API.
+- **Not** a backtester. It does not interpret `book` or `price_change`
+  payloads, does not compute pnl, and does not produce trading signals.
+- **Not** a strategy runner. See the user's other repositories for that.
+- **Not** a data warehouse or analytics platform. The raw events are
+  stored as JSONB; downstream analysis is out of scope.
+- **Not** an "enterprise-grade" or "production-ready" SaaS. It is a
+  single-process Python asyncio service intended for self-hosted
+  research data collection. There is no auth, no multi-tenancy, no
+  horizontal scaling, and no managed deployment path.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLOB[Polymarket CLOB<br/>public websocket] -->|raw frames| WSClient
+    Gamma[Polymarket Gamma API<br/>public REST] -->|asset_ids, event_start| Rotator
+    Rotator -->|subscribe_msg| WSClient
+    WSClient[websockets client<br/>+ reconnect backoff] -->|parsed event| DB[(Postgres<br/>raw_ws_event)]
+    WSClient -->|system event| DB
+    Rotator -->|upsert current| DB2[(Postgres<br/>rotator_state)]
+    Rotator -->|insert target| DB3[(Postgres<br/>rotator_targets)]
+    DB -.->|restart fallback| Rotator
+```
+
+* The websocket client subscribes to **all asset_ids across all enabled
+  intervals** in a single connection.
+* The rotator computes the active market slug from wall-clock UTC every
+  cycle, fetches asset IDs from Gamma, and persists both current state
+  (`rotator_state`) and an audit log (`rotator_targets`).
+* On restart, if Gamma is unreachable, the rotator falls back to
+  `rotator_state` so the collector resumes the last-known target set
+  rather than refusing to subscribe.
 
 ---
 
@@ -251,28 +305,25 @@ uv run pytest --cov=pm_collector --cov-report=term-missing
 
 ### Coverage
 
-<!-- coverage-start -->
-```
-Name                            Stmts   Miss  Cover   Missing
--------------------------------------------------------------
-src/pm_collector/__init__.py        0      0   100%
-src/pm_collector/cli.py            33      0   100%
-src/pm_collector/collector.py      74      0   100%
-src/pm_collector/config.py         23      0   100%
-src/pm_collector/db.py             26      0   100%
-src/pm_collector/dedupe.py         25      0   100%
--------------------------------------------------------------
-TOTAL                             181      0   100%
-```
+The test suite is **mock-only**: no real Postgres, no real Gamma API
+calls, no real websocket server. Everything is exercised through
+`unittest.mock` and in-process fakes.
 
-**74 tests, 100% line coverage** — all modules tested (mock-only, no Postgres required).
+Run with `uv run pytest --cov=pm_collector --cov-report=term-missing`
+to regenerate the table below. The numbers below are from the most
+recent run on a clean checkout; do not treat the prose claims as
+load-bearing — read the table instead.
+
+<!-- coverage-start -->
+Run `uv run pytest --cov=pm_collector --cov-report=term-missing` to
+regenerate this block.
 <!-- coverage-end -->
 
 ## Environment Variables
 
 | Variable                   | Required | Default                                                  | Description                                       |
 |----------------------------|----------|----------------------------------------------------------|---------------------------------------------------|
-| `DATABASE_URL`             | No       | `postgresql://pm_collector:zxcv@localhost:5432/pm_data`  | Postgres connection string                        |
+| `DATABASE_URL`             | **Yes**  | *(none — must be set; the collector refuses to start without it)* | Postgres connection string (`postgresql+psycopg://USER:PASS@host:5432/db`) |
 | `PM_WS_URL`               | No       | `wss://ws-subscriptions-clob.polymarket.com/ws/market`   | Websocket endpoint (falls back to `WS_URL`)       |
 | `PM_GAMMA_BASE`           | No       | `https://gamma-api.polymarket.com`                       | Gamma API base URL                                |
 | `PM_TZ`                   | No       | `America/New_York`                                       | IANA timezone for logging                         |
