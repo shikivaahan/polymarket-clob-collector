@@ -84,14 +84,12 @@ class TestSeriesList:
 
 class TestLoadConfig:
     @patch("pm_collector.config.load_dotenv")
-    def test_defaults_applied(self, mock_dotenv):
+    def test_missing_database_url_raises(self, mock_dotenv):
+        """DATABASE_URL must be set explicitly; no hardcoded default that
+        would mask a forgotten .env file."""
         with patch.dict(os.environ, {}, clear=True):
-            cfg = load_config()
-        assert cfg.database_url == "postgresql://pm_collector:zxcv@localhost:5432/pm_data"
-        assert cfg.ws_url == "wss://ws-subscriptions-clob.polymarket.com/ws/market"
-        assert cfg.gamma_base == "https://gamma-api.polymarket.com"
-        assert cfg.tz == "America/New_York"
-        assert cfg.rotate_buffer_seconds == 2
+            with pytest.raises(RuntimeError, match="DATABASE_URL is not set"):
+                load_config()
 
     @patch("pm_collector.config.load_dotenv")
     def test_env_vars_override_defaults(self, mock_dotenv):
@@ -118,39 +116,59 @@ class TestLoadConfig:
     @patch("pm_collector.config.load_dotenv")
     def test_legacy_ws_url_env(self, mock_dotenv):
         """WS_URL (legacy) still works if PM_WS_URL not set."""
-        with patch.dict(os.environ, {"WS_URL": "wss://legacy"}, clear=True):
+        with patch.dict(
+            os.environ,
+            {"DATABASE_URL": "postgresql://x", "WS_URL": "wss://legacy"},
+            clear=True,
+        ):
             cfg = load_config()
         assert cfg.ws_url == "wss://legacy"
 
     @patch("pm_collector.config.load_dotenv")
     def test_pm_ws_url_overrides_legacy(self, mock_dotenv):
-        env = {"WS_URL": "wss://legacy", "PM_WS_URL": "wss://new"}
+        env = {
+            "DATABASE_URL": "postgresql://x",
+            "WS_URL": "wss://legacy",
+            "PM_WS_URL": "wss://new",
+        }
         with patch.dict(os.environ, env, clear=True):
             cfg = load_config()
         assert cfg.ws_url == "wss://new"
 
     @patch("pm_collector.config.load_dotenv")
     def test_single_interval_override(self, mock_dotenv):
-        with patch.dict(os.environ, {"PM_INTERVAL_SECONDS": "300"}, clear=True):
+        with patch.dict(
+            os.environ,
+            {"DATABASE_URL": "postgresql://x", "PM_INTERVAL_SECONDS": "300"},
+            clear=True,
+        ):
             cfg = load_config()
         assert cfg.intervals_enabled == (300,)
 
     @patch("pm_collector.config.load_dotenv")
     def test_intervals_enabled_list(self, mock_dotenv):
-        with patch.dict(os.environ, {"PM_INTERVALS_ENABLED": "300,900"}, clear=True):
+        with patch.dict(
+            os.environ,
+            {"DATABASE_URL": "postgresql://x", "PM_INTERVALS_ENABLED": "300,900"},
+            clear=True,
+        ):
             cfg = load_config()
         assert cfg.intervals_enabled == (300, 900)
 
     @patch("pm_collector.config.load_dotenv")
     def test_pm_interval_seconds_overrides_list(self, mock_dotenv):
-        env = {"PM_INTERVAL_SECONDS": "3600", "PM_INTERVALS_ENABLED": "300,900"}
+        env = {
+            "DATABASE_URL": "postgresql://x",
+            "PM_INTERVAL_SECONDS": "3600",
+            "PM_INTERVALS_ENABLED": "300,900",
+        }
         with patch.dict(os.environ, env, clear=True):
             cfg = load_config()
         assert cfg.intervals_enabled == (3600,)
 
     @patch("pm_collector.config.load_dotenv")
     def test_load_dotenv_called(self, mock_dotenv):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {"DATABASE_URL": "postgresql://x"}, clear=True):
             load_config()
         mock_dotenv.assert_called_once()
 
