@@ -1,11 +1,6 @@
-# Polymarket CLOB Raw Data Collector (v1 — Rotator)
+# Polymarket CLOB Collector
 
-> **Repository name note:** the current GitHub repo is `Market-Making`,
-> which is misleading — this project does not place orders or quote markets.
-> The recommended name is `polymarket-clob-collector`. Renaming is a
-> one-line `gh repo rename` after publish.
-
-Restart-proof raw data collector for Polymarket CLOB websocket events.
+A restart-proof raw data collector for Polymarket CLOB websocket events.
 Subscribes to **multiple intervals simultaneously** (5 m / 15 m / 1 D by
 default), deterministically derives the current market slug from the clock,
 fetches asset IDs from the Gamma API, and **auto-rotates** the WS
@@ -16,31 +11,29 @@ Every websocket message is stored as JSONB in Postgres with deterministic
 dedupe keys for idempotent inserts. A multi-level fallback chain keeps the
 collector running when the Gamma API is temporarily unavailable.
 
-## What this project is
+## What this is
 
-- A **read-only** raw-event collector for the public Polymarket CLOB
+- A read-only raw-event collector for the public Polymarket CLOB
   websocket. It stores every message it receives, unmodified, as JSONB.
-- A study in **restart resilience**: deterministic slug derivation from
+- A study in restart resilience: deterministic slug derivation from
   wall-clock UTC, idempotent inserts via `ON CONFLICT (dedupe_key) DO
   NOTHING`, an audit log of every rotation decision, and a DB-backed
   fallback when the Gamma API is down at startup.
-- A reference for **multi-interval rotation** on top of a single
+- A reference for multi-interval rotation on top of a single
   websocket connection: one WS, one subscribe message, multiple series.
 
-## What this project is NOT
+## What this is not
 
-- **Not** a market-making or order-placement system. It only consumes
-  the public CLOB websocket and stores events. It does not call the
-  CLOB order API.
-- **Not** a backtester. It does not interpret `book` or `price_change`
-  payloads, does not compute pnl, and does not produce trading signals.
-- **Not** a strategy runner. See the user's other repositories for that.
-- **Not** a data warehouse or analytics platform. The raw events are
-  stored as JSONB; downstream analysis is out of scope.
-- **Not** an "enterprise-grade" or "production-ready" SaaS. It is a
-  single-process Python asyncio service intended for self-hosted
-  research data collection. There is no auth, no multi-tenancy, no
-  horizontal scaling, and no managed deployment path.
+- Not a market-making or order-placement system. It only consumes the
+  public CLOB websocket and stores events; it never calls the CLOB
+  order API.
+- Not a backtester or analytics platform. It does not interpret `book`
+  or `price_change` payloads, does not compute PnL, does not produce
+  trading signals, and does no downstream analysis on the JSONB it
+  stores.
+
+It is a single-process asyncio service intended for self-hosted
+research data collection.
 
 ## Architecture
 
@@ -158,8 +151,8 @@ CREATE DATABASE pm_data OWNER pm_collector;
 ### 1. Clone & install
 
 ```bash
-git clone https://github.com/shikivaahan/Market-Making.git
-cd Market-Making
+git clone https://github.com/shikivaahan/polymarket-clob-collector.git
+cd polymarket-clob-collector
 
 uv sync
 ```
